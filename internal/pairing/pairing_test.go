@@ -56,6 +56,30 @@ func TestPersistsHashOnly(t *testing.T) {
 	}
 }
 
+func TestLastSeenSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	now := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	token, _, _ := s.Pair(s.NewCode(), "A")
+	s.Check(token) // 1ª consulta: grava na hora
+	reopen := func() time.Time {
+		again, _ := Open(dir)
+		return again.Clients()[0].LastSeen
+	}
+	if !reopen().Equal(now) {
+		t.Fatalf("1ª consulta não gravada: %v", reopen())
+	}
+	now = now.Add(2 * time.Minute)
+	s.Check(token) // 2 min depois: só na memória
+	if reopen().Equal(now) {
+		t.Fatal("gravou antes de 10 min")
+	}
+	if err := s.Flush(); err != nil || !reopen().Equal(now) {
+		t.Fatalf("Flush não gravou: %v %v", err, reopen())
+	}
+}
+
 func TestWrongCodeLocks(t *testing.T) {
 	s := open(t)
 	code := s.NewCode()

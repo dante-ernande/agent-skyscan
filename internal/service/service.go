@@ -52,8 +52,15 @@ func PatchGUI(pe []byte) ([]byte, error) {
 	return out, nil
 }
 
+// RunArgs: argumentos do agente em segundo plano; [extra] são as opções dadas ao "instalar" (-nome, -porta, -dados).
+func RunArgs(extra []string) []string { return append([]string{"rodar", "--fundo"}, extra...) }
+
 // LaunchdPlist é o LaunchAgent do macOS: inicia no login e volta se cair.
-func LaunchdPlist(exe, logPath string) string {
+func LaunchdPlist(exe, logPath string, extra []string) string {
+	var args strings.Builder
+	for _, a := range append([]string{exe}, RunArgs(extra)...) {
+		args.WriteString("\t\t<string>" + xmlEscape(a) + "</string>\n")
+	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -62,10 +69,7 @@ func LaunchdPlist(exe, logPath string) string {
 	<string>%s</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>%s</string>
-		<string>rodar</string>
-		<string>--fundo</string>
-	</array>
+%s	</array>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
@@ -76,27 +80,72 @@ func LaunchdPlist(exe, logPath string) string {
 	<string>%s</string>
 </dict>
 </plist>
-`, Label, xmlEscape(exe), xmlEscape(logPath), xmlEscape(logPath))
+`, Label, args.String(), xmlEscape(logPath), xmlEscape(logPath))
 }
 
 // SystemdUnit é o serviço de usuário do Linux.
-func SystemdUnit(exe string) string {
+func SystemdUnit(exe string, extra []string) string {
+	q := make([]string, 0, len(extra)+3)
+	for _, a := range append([]string{exe}, RunArgs(extra)...) {
+		q = append(q, systemdQuote(a))
+	}
 	return fmt.Sprintf(`[Unit]
 Description=SkyScan Agent (MAC dos aparelhos da rede para o app SkyScan)
 After=network-online.target
 
 [Service]
-ExecStart="%s" rodar --fundo
+ExecStart=%s
 Restart=on-failure
 RestartSec=5
 
 [Install]
 WantedBy=default.target
-`, strings.ReplaceAll(exe, `"`, `\"`))
+`, strings.Join(q, " "))
+}
+
+// systemdQuote: entre aspas, com \ e " escapados; % e $ dobrados (o systemd os expande).
+func systemdQuote(s string) string {
+	s = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%", "$", "$$").Replace(s)
+	return `"` + s + `"`
 }
 
 // WindowsRunValue é o comando gravado em HKCU\Software\Microsoft\Windows\CurrentVersion\Run.
-func WindowsRunValue(exe string) string { return `"` + exe + `" rodar --fundo` }
+func WindowsRunValue(exe string, extra []string) string {
+	parts := []string{`"` + exe + `"`}
+	for _, a := range RunArgs(extra) {
+		parts = append(parts, windowsQuote(a))
+	}
+	return strings.Join(parts, " ")
+}
+
+// windowsQuote segue as regras de linha de comando do Windows (CommandLineToArgvW): aspas quando há espaço,
+// tab ou aspas; barras antes de aspas são dobradas.
+func windowsQuote(s string) string {
+	if s != "" && !strings.ContainsAny(s, " \t\"") {
+		return s
+	}
+	var b strings.Builder
+	b.WriteByte('"')
+	slashes := 0
+	for _, r := range s {
+		switch r {
+		case '\\':
+			slashes++
+		case '"':
+			b.WriteString(strings.Repeat(`\`, 2*slashes+1))
+			slashes = 0
+		default:
+			b.WriteString(strings.Repeat(`\`, slashes))
+			slashes = 0
+		}
+		if r != '\\' {
+			b.WriteRune(r)
+		}
+	}
+	b.WriteString(strings.Repeat(`\`, 2*slashes))
+	b.WriteByte('"')
+	return b.String()
+}
 
 func xmlEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)

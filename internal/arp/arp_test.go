@@ -112,6 +112,14 @@ func TestParseIPNeigh(t *testing.T) {
 	}
 }
 
+// Kernels novos (ex.: WSL 6.18) colam "probes" no número: "used 14/2/14probes 4".
+func TestParseIPNeighProbesGlued(t *testing.T) {
+	got := ParseIPNeigh("172.30.48.1 dev eth0 lladdr 00:15:5d:5a:be:e4  ref 1 used 14/2/14probes 4 REACHABLE \n")
+	if len(got) != 1 || got[0].MAC != "00:15:5d:5a:be:e4" || got[0].SeenMs == nil || *got[0].SeenMs != 2000 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 // row monta uma linha MIB_IPNET_ROW2 de 88 bytes.
 func row(ip [4]byte, mac []byte, ifIndex, state, reach uint32) []byte {
 	r := make([]byte, winRowSize)

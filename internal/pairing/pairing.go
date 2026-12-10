@@ -54,7 +54,13 @@ type Store struct {
 	codeEnd  time.Time
 	attempts int
 	now      func() time.Time
+	// seenSaved: última vez que "visto agora" foi gravado; grava no máximo a cada [seenSaveEvery].
+	seenSaved time.Time
+	seenDirty bool
 }
+
+// seenSaveEvery limita a gravação da última consulta (cada scan do app consulta o agente).
+const seenSaveEvery = 10 * time.Minute
 
 // Open lê (ou cria) o arquivo em [dir]/config.json.
 func Open(dir string) (*Store, error) {
@@ -129,7 +135,8 @@ func (s *Store) Pair(code, client string) (token string, left int, err error) {
 	return token, 0, nil
 }
 
-// Check devolve o nome do cliente dono do token e marca "visto agora" (sem gravar no disco a cada pedido).
+// Check devolve o nome do cliente dono do token e marca "visto agora" (grava no disco no máximo a cada
+// 10 min; o resto fica para [Flush], ao encerrar).
 func (s *Store) Check(token string) (string, bool) {
 	if token == "" {
 		return "", false
@@ -139,7 +146,12 @@ func (s *Store) Check(token string) (string, bool) {
 	defer s.mu.Unlock()
 	for i := range s.data.Clients {
 		if subtle.ConstantTimeCompare(h, []byte(s.data.Clients[i].TokenHash)) == 1 {
-			s.data.Clients[i].LastSeen = s.now()
+			now := s.now()
+			s.data.Clients[i].LastSeen = now
+			s.seenDirty = true
+			if now.Sub(s.seenSaved) >= seenSaveEvery && s.save() == nil {
+				s.seenSaved, s.seenDirty = now, false
+			}
 			return s.data.Clients[i].Name, true
 		}
 	}
@@ -158,6 +170,17 @@ func (s *Store) Forget(token string) error {
 		}
 	}
 	return ErrNotFound
+}
+
+// Flush grava a última consulta que ainda não foi para o disco (ao encerrar o agente).
+func (s *Store) Flush() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.seenDirty {
+		return nil
+	}
+	s.seenDirty = false
+	return s.save()
 }
 
 // ForgetAll remove todos os pareados (comando "skyscan-agent esquecer").

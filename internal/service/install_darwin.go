@@ -30,7 +30,7 @@ func IsInstalled() bool {
 }
 
 // Install copia o agente, grava o LaunchAgent e o carrega (o launchd o inicia na hora e a cada login).
-func Install(self string) (Installed, error) {
+func Install(self string, extra []string) (Installed, error) {
 	p := Paths()
 	if err := copyFile(self, p.Exe, nil); err != nil {
 		return p, err
@@ -38,7 +38,7 @@ func Install(self string) (Installed, error) {
 	if err := os.MkdirAll(filepath.Dir(p.Config), 0o755); err != nil {
 		return p, err
 	}
-	if err := os.WriteFile(p.Config, []byte(LaunchdPlist(p.Exe, logPath())), 0o644); err != nil {
+	if err := os.WriteFile(p.Config, []byte(LaunchdPlist(p.Exe, logPath(), extra)), 0o644); err != nil {
 		return p, err
 	}
 	_ = exec.Command("launchctl", "bootout", domain()+"/"+Label).Run() // versão anterior, se houver

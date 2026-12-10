@@ -24,15 +24,15 @@ func IsInstalled() bool {
 }
 
 // Install copia o agente (como programa sem janela), grava o início automático e o inicia agora.
-func Install(self string) (Installed, error) {
+func Install(self string, extra []string) (Installed, error) {
 	p := Paths()
 	if err := copyFile(self, p.Exe, PatchGUI); err != nil {
 		return p, err
 	}
-	if out, err := hidden(exec.Command("reg", "add", runKey, "/v", WindowsValue, "/t", "REG_SZ", "/d", WindowsRunValue(p.Exe), "/f")).CombinedOutput(); err != nil {
+	if out, err := hidden(exec.Command("reg", "add", runKey, "/v", WindowsValue, "/t", "REG_SZ", "/d", WindowsRunValue(p.Exe, extra), "/f")).CombinedOutput(); err != nil {
 		return p, commandError("reg add", out, err)
 	}
-	cmd := exec.Command(p.Exe, "rodar", "--fundo")
+	cmd := exec.Command(p.Exe, RunArgs(extra)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x00000200} // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
 	if err := cmd.Start(); err != nil {
 		return p, err

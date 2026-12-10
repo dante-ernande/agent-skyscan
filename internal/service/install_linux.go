@@ -27,7 +27,7 @@ func IsInstalled() bool {
 
 // Install copia o agente, grava o serviço de usuário e o liga (inicia agora e a cada login).
 // Para rodar também sem ninguém logado: "loginctl enable-linger" (pede senha de administrador).
-func Install(self string) (Installed, error) {
+func Install(self string, extra []string) (Installed, error) {
 	p := Paths()
 	if err := copyFile(self, p.Exe, nil); err != nil {
 		return p, err
@@ -35,7 +35,7 @@ func Install(self string) (Installed, error) {
 	if err := os.MkdirAll(filepath.Dir(p.Config), 0o755); err != nil {
 		return p, err
 	}
-	if err := os.WriteFile(p.Config, []byte(SystemdUnit(p.Exe)), 0o644); err != nil {
+	if err := os.WriteFile(p.Config, []byte(SystemdUnit(p.Exe, extra)), 0o644); err != nil {
 		return p, err
 	}
 	if out, err := exec.Command("systemctl", "--user", "daemon-reload").CombinedOutput(); err != nil {

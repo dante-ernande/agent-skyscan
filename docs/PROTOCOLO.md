@@ -52,12 +52,13 @@ a resposta diz se varreu (`swept`). Além disso, o agente varre sozinho ao inici
 
 ```json
 {
-  "id": "57277b8350ed32b5", "name": "LUKE", "time": 1796872417751, "swept": true,
+  "id": "57277b8350ed32b5", "name": "LUKE", "version": "1.0.0", "time": 1796872417751, "swept": true,
   "self": [{"iface":"Ethernet","ip":"192.168.100.65","prefix":24,"mac":"08:60:6e:71:dc:cd"}],
   "neighbors": [{"ip":"192.168.100.1","mac":"6c:44:2a:d9:71:a6","iface":"Ethernet","seenMs":2000}]
 }
 ```
 
+- `version` (agente 1.0+, opcional): versão do agente, para o app saber quando ele foi atualizado sem parear de novo.
 - `self`: as interfaces do próprio PC (o PC não aparece na própria tabela ARP).
 - `neighbors`: só IPv4, sem broadcast/multicast; MAC minúsculo com `:`.
 - `iface`: nome da interface (no Windows, IP da interface quando a leitura cai no `arp -a`).

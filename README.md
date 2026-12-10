@@ -1,5 +1,7 @@
 # SkyScan Agent
 
+[![CI](https://github.com/dante-ernande/agent-skyscan/actions/workflows/ci.yml/badge.svg)](https://github.com/dante-ernande/agent-skyscan/actions/workflows/ci.yml)
+
 Programa pequeno para Windows, macOS e Linux que roda num PC da sua rede e mostra ao app
 **SkyScan** (Android) o **MAC de cada aparelho**.
 
@@ -13,6 +15,11 @@ que passa a mostrar o fabricante e a reconhecer melhor cada aparelho entre um sc
    [releases](https://github.com/dante-ernande/agent-skyscan/releases) (ou gere com `.\build.ps1`, pasta `dist/`).
    Com Go instalado também dá: `go install github.com/dante-ernande/agent-skyscan@latest` (o comando fica `agent-skyscan`).
    No macOS e no Linux, dê permissão de execução: `chmod +x skyscan-agent-*`.
+   Os executáveis não são assinados:
+   - **macOS**: o sistema recusa abrir um programa baixado de "desenvolvedor não identificado". Libere com
+     `xattr -d com.apple.quarantine skyscan-agent-*` (ou em Ajustes › Privacidade e Segurança › Abrir Mesmo Assim).
+   - **Windows**: se aparecer "O Windows protegeu o computador", clique em **Mais informações › Executar assim mesmo**.
+   Confira o arquivo com o `SHA256SUMS.txt` da release, se quiser.
 2. Rode no terminal:
    ```
    skyscan-agent
@@ -46,6 +53,8 @@ skyscan-agent -porta 47613 -nome "PC da sala"
 No terminal, Enter gera um código novo e Ctrl+C sai. Em segundo plano, as mensagens vão para `agent.log`
 na pasta de configuração (no macOS, `~/Library/Logs/skyscan-agent.log`).
 
+Se instalou com outra porta (`instalar -porta 47614`), use a mesma opção nos outros comandos (`status -porta 47614`).
+
 No Linux, para o serviço iniciar antes do login (num servidor sem tela): `loginctl enable-linger $USER`.
 
 Os pareamentos ficam em `config.json`, na pasta de configuração do usuário
@@ -68,7 +77,13 @@ Go 1.23, só a biblioteca padrão.
 go test ./...
 go run . -dados ./tmp
 .\build.ps1            # gera dist/ para Windows, macOS e Linux (amd64 e arm64)
+bash scripts/smoke.sh <executável>   # instala, pareia, consulta e desinstala de verdade neste PC
 ```
+
+O GitHub Actions (`.github/workflows/ci.yml`) roda `gofmt`, `go vet`, `go test` e o `smoke.sh` no Windows, Linux e
+macOS a cada push. Para publicar uma versão: escreva a seção `## X.Y.Z` no `CHANGELOG.md`, troque a versão em
+`main.go`/`build.ps1` e envie a tag `vX.Y.Z`; o `release.yml` testa, gera os 6 executáveis com `SHA256SUMS.txt` e
+publica a release com as notas do CHANGELOG.
 
 ```
 main.go                 linha de comando, terminal, código de pareamento
@@ -78,4 +93,5 @@ internal/pairing        código de 6 dígitos, tokens e config.json
 internal/server         descoberta UDP, API HTTP e comandos locais
 internal/service        instalar/desinstalar o segundo plano (Windows, macOS, Linux)
 internal/localctl       a linha de comando falando com o agente que já está rodando
+scripts/                build.sh (release) e smoke.sh (teste de ponta a ponta)
 ```

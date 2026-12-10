@@ -27,8 +27,8 @@ import (
 	"github.com/dante-ernande/agent-skyscan/internal/service"
 )
 
-// version é trocada no build: -ldflags "-X main.version=0.2.0".
-var version = "0.2.0"
+// version é trocada no build: -ldflags "-X main.version=1.0.0".
+var version = "1.0.0"
 
 // out recebe as mensagens: o terminal, ou o arquivo agent.log em segundo plano.
 var out io.Writer = os.Stdout
@@ -38,6 +38,8 @@ type options struct {
 	name  string
 	data  string
 	fundo bool
+	// extra: as opções digitadas (-porta, -nome, -dados), que o "instalar" grava no segundo plano.
+	extra []string
 }
 
 func main() {
@@ -56,6 +58,17 @@ func main() {
 	fs.BoolVar(&o.fundo, "fundo", false, "segundo plano: sem terminal, mensagens em agent.log")
 	fs.Usage = usage
 	_ = fs.Parse(args)
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "porta", "nome":
+			o.extra = append(o.extra, "-"+f.Name, f.Value.String())
+		case "dados":
+			if abs, err := filepath.Abs(o.data); err == nil {
+				o.data = abs
+			}
+			o.extra = append(o.extra, "-dados", o.data)
+		}
+	})
 
 	var err error
 	switch cmd {
@@ -150,6 +163,7 @@ func run(o options) error {
 		Logf:       logf,
 		SweepEvery: 20 * time.Second,
 		Quit:       stop,
+		DataDir:    o.data,
 	}
 
 	addr := ":" + strconv.Itoa(o.port)
@@ -189,6 +203,7 @@ func run(o options) error {
 
 	<-ctx.Done()
 	logf("Encerrando…")
+	_ = store.Flush()
 	shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	return httpSrv.Shutdown(shutdown)
@@ -251,7 +266,7 @@ func install(o options) error {
 			return err
 		}
 	}
-	p, err := service.Install(self)
+	p, err := service.Install(self, o.extra)
 	if err != nil {
 		return err
 	}
@@ -278,6 +293,10 @@ func uninstall(o options) error {
 		fmt.Println("O agente não está instalado em segundo plano; nada a fazer.")
 		return nil
 	}
+	dataDir := o.data
+	if st, err := localctl.Status(o.port); err == nil && st.DataDir != "" {
+		dataDir = st.DataDir
+	}
 	if err := service.Uninstall(); err != nil {
 		return err
 	}
@@ -295,7 +314,11 @@ func uninstall(o options) error {
 		fmt.Printf("Não consegui apagar %s (%v); pode apagar à mão.\n", service.Paths().Exe, err)
 	}
 	fmt.Println("Desinstalado: o agente não roda mais em segundo plano.")
-	fmt.Printf("Os pareamentos continuam em %s (para apagar: skyscan-agent esquecer).\n", o.data)
+	forgetCmd := "skyscan-agent esquecer"
+	if dataDir != defaultDataDir() {
+		forgetCmd += ` -dados "` + dataDir + `"`
+	}
+	fmt.Printf("Os pareamentos continuam em %s (para apagar: %s).\n", dataDir, forgetCmd)
 	return nil
 }
 
@@ -324,6 +347,9 @@ func status(o options) error {
 		return nil
 	}
 	fmt.Printf("Rodando: sim · %s · versão %s · porta %d\n", st.Info.Name, st.Info.Version, st.Info.Port)
+	if st.DataDir != "" {
+		fmt.Printf("Pareamentos em %s\n", st.DataDir)
+	}
 	if len(st.Clients) == 0 {
 		fmt.Println("Nenhum celular pareado. Para parear: skyscan-agent parear")
 	}

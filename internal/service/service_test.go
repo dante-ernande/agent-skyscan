@@ -58,8 +58,9 @@ func TestPatchGUIOnRealBinary(t *testing.T) {
 }
 
 func TestLaunchdPlist(t *testing.T) {
-	p := LaunchdPlist("/Users/a&b/skyscan-agent", "/tmp/log")
-	for _, want := range []string{"<string>com.skyscan.agent</string>", "<string>/Users/a&amp;b/skyscan-agent</string>", "<string>--fundo</string>", "<key>RunAtLoad</key>"} {
+	p := LaunchdPlist("/Users/a&b/skyscan-agent", "/tmp/log", []string{"-nome", "PC <sala>"})
+	for _, want := range []string{"<string>com.skyscan.agent</string>", "<string>/Users/a&amp;b/skyscan-agent</string>", "<string>--fundo</string>",
+		"<string>-nome</string>\n\t\t<string>PC &lt;sala&gt;</string>\n\t</array>", "<key>RunAtLoad</key>"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("faltou %q em\n%s", want, p)
 		}
@@ -67,15 +68,19 @@ func TestLaunchdPlist(t *testing.T) {
 }
 
 func TestSystemdUnit(t *testing.T) {
-	u := SystemdUnit("/home/ana/.local/bin/skyscan-agent")
-	if !strings.Contains(u, `ExecStart="/home/ana/.local/bin/skyscan-agent" rodar --fundo`) || !strings.Contains(u, "WantedBy=default.target") {
+	u := SystemdUnit("/home/ana/.local/bin/skyscan-agent", []string{"-nome", `PC "50%" $HOME`})
+	if !strings.Contains(u, `ExecStart="/home/ana/.local/bin/skyscan-agent" "rodar" "--fundo" "-nome" "PC \"50%%\" $$HOME"`) || !strings.Contains(u, "WantedBy=default.target") {
 		t.Fatal(u)
 	}
 }
 
 func TestWindowsRunValue(t *testing.T) {
-	if got := WindowsRunValue(`C:\Users\a b\skyscan-agent.exe`); got != `"C:\Users\a b\skyscan-agent.exe" rodar --fundo` {
+	if got := WindowsRunValue(`C:\Users\a b\skyscan-agent.exe`, nil); got != `"C:\Users\a b\skyscan-agent.exe" rodar --fundo` {
 		t.Fatal(got)
+	}
+	got := WindowsRunValue(`C:\a.exe`, []string{"-nome", `PC "da" sala`, "-dados", `D:\pasta com espaço\`})
+	if want := `"C:\a.exe" rodar --fundo -nome "PC \"da\" sala" -dados "D:\pasta com espaço\\"`; got != want {
+		t.Fatalf("\n got %s\nwant %s", got, want)
 	}
 }
 

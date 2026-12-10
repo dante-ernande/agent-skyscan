@@ -41,6 +41,7 @@ type Info struct {
 type Neighbors struct {
 	ID        string      `json:"id"`
 	Name      string      `json:"name"`
+	Version   string      `json:"version,omitempty"`
 	Time      int64       `json:"time"`
 	Swept     bool        `json:"swept"`
 	Self      []lan.Iface `json:"self"`
@@ -82,6 +83,8 @@ type Server struct {
 	SweepEvery time.Duration
 	// Quit encerra o agente (comando "skyscan-agent desinstalar" falando com o agente em segundo plano).
 	Quit func()
+	// DataDir: pasta do config.json, mostrada pelo "status" e "desinstalar" (só para o próprio PC).
+	DataDir string
 
 	mu        sync.Mutex
 	lastSweep time.Time
@@ -196,7 +199,7 @@ func (s *Server) neighbors(w http.ResponseWriter, r *http.Request, client, _ str
 	}
 	s.Logf("%s pediu a lista: %d aparelhos%s", client, len(list), map[bool]string{true: " (rede varrida)", false: ""}[swept])
 	writeJSON(w, http.StatusOK, Neighbors{
-		ID: s.Info.ID, Name: s.Info.Name, Time: time.Now().UnixMilli(), Swept: swept, Self: self, Neighbors: list,
+		ID: s.Info.ID, Name: s.Info.Name, Version: s.Info.Version, Time: time.Now().UnixMilli(), Swept: swept, Self: self, Neighbors: list,
 	})
 }
 
@@ -245,6 +248,7 @@ func (s *Server) localCode(w http.ResponseWriter, _ *http.Request) {
 type LocalStatus struct {
 	Info    Info             `json:"info"`
 	Clients []pairing.Client `json:"clients"`
+	DataDir string           `json:"dataDir,omitempty"`
 }
 
 func (s *Server) localStatus(w http.ResponseWriter, _ *http.Request) {
@@ -255,7 +259,7 @@ func (s *Server) localStatus(w http.ResponseWriter, _ *http.Request) {
 	if clients == nil {
 		clients = []pairing.Client{}
 	}
-	writeJSON(w, http.StatusOK, LocalStatus{Info: s.Info, Clients: clients})
+	writeJSON(w, http.StatusOK, LocalStatus{Info: s.Info, Clients: clients, DataDir: s.DataDir})
 }
 
 func (s *Server) localQuit(w http.ResponseWriter, _ *http.Request) {
