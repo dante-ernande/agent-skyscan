@@ -80,6 +80,8 @@ type Server struct {
 
 	// SweepEvery evita varrer a rede a cada pedido (o app pede a cada scan).
 	SweepEvery time.Duration
+	// Quit encerra o agente (comando "skyscan-agent desinstalar" falando com o agente em segundo plano).
+	Quit func()
 
 	mu        sync.Mutex
 	lastSweep time.Time
@@ -92,6 +94,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/pair", s.pair)
 	mux.HandleFunc("DELETE /v1/pair", s.auth(s.unpair))
 	mux.HandleFunc("GET /v1/neighbors", s.auth(s.neighbors))
+	mux.HandleFunc("POST /v1/local/code", s.local(s.localCode))
+	mux.HandleFunc("GET /v1/local/status", s.local(s.localStatus))
+	mux.HandleFunc("POST /v1/local/quit", s.local(s.localQuit))
+	mux.HandleFunc("POST /v1/local/forget", s.local(s.localForget))
 	return localOnly(mux)
 }
 
@@ -204,6 +210,87 @@ func (s *Server) sweep(ctx context.Context, self []lan.Iface) bool {
 	s.Src.Wake(ctx, self)
 	s.lastSweep = time.Now()
 	return true
+}
+
+// LocalHeader tem de vir nos comandos locais: um site aberto no navegador não consegue mandar esse
+// cabeçalho para 127.0.0.1 sem uma pré-checagem de CORS, que o agente não aceita.
+const LocalHeader = "X-SkyScan-Local"
+
+// local aceita só pedidos do próprio PC (loopback) com [LocalHeader]: são os comandos
+// "skyscan-agent parear/status/desinstalar" falando com o agente que roda em segundo plano.
+func (s *Server) local(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ap, err := netip.ParseAddrPort(r.RemoteAddr)
+		if err != nil || !ap.Addr().Unmap().IsLoopback() || r.Header.Get(LocalHeader) != "1" {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "not_local"})
+			return
+		}
+		next(w, r)
+	}
+}
+
+// LocalCode é a resposta de POST /v1/local/code.
+type LocalCode struct {
+	Code    string `json:"code"`
+	Minutes int    `json:"minutes"`
+}
+
+func (s *Server) localCode(w http.ResponseWriter, _ *http.Request) {
+	code := s.Store.NewCode()
+	s.Logf("Novo código de pareamento pedido pelo terminal")
+	writeJSON(w, http.StatusOK, LocalCode{Code: code, Minutes: int(pairing.CodeTTL.Minutes())})
+}
+
+// LocalStatus é a resposta de GET /v1/local/status.
+type LocalStatus struct {
+	Info    Info             `json:"info"`
+	Clients []pairing.Client `json:"clients"`
+}
+
+func (s *Server) localStatus(w http.ResponseWriter, _ *http.Request) {
+	clients := s.Store.Clients()
+	for i := range clients {
+		clients[i].TokenHash = "" // não sai do agente
+	}
+	if clients == nil {
+		clients = []pairing.Client{}
+	}
+	writeJSON(w, http.StatusOK, LocalStatus{Info: s.Info, Clients: clients})
+}
+
+func (s *Server) localQuit(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusNoContent)
+	if s.Quit != nil {
+		s.Logf("Encerrando a pedido do terminal")
+		go s.Quit()
+	}
+}
+
+func (s *Server) localForget(w http.ResponseWriter, _ *http.Request) {
+	if err := s.Store.ForgetAll(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal"})
+		return
+	}
+	s.Logf("Todos os celulares foram despareados pelo terminal")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// KeepFresh acorda a tabela ARP ao iniciar e a cada [every] até ctx acabar, para o tempo desde a última
+// resposta de cada vizinho (seenMs) ficar atual entre um scan do app e outro. O sistema só pergunta de novo
+// a um vizinho quando a entrada fica velha (~45 s no Windows) e recebe tráfego: com [every] = 1 min, quem está
+// na rede fica sempre abaixo de ~70 s, e quem saiu só aumenta.
+func (s *Server) KeepFresh(ctx context.Context, every time.Duration) {
+	s.sweep(ctx, s.Src.Local())
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.sweep(ctx, s.Src.Local())
+		}
+	}
 }
 
 // ServeDiscovery responde aos broadcasts "SKYSCAN?..." com o Info em JSON, até ctx acabar.

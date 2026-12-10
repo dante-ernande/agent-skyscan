@@ -1,9 +1,10 @@
 // Package arp lê a tabela ARP do sistema (IP → MAC dos vizinhos na rede local).
 //
 // Cada sistema tem um formato:
-//   - Windows: saída de "arp -a" (traduzida conforme o idioma; só IP e MAC são lidos).
-//   - macOS e outros Unix: saída de "arp -an".
-//   - Linux: arquivo /proc/net/arp.
+//   - Windows: GetIpNetTable2 (iphlpapi), com estado e tempo desde a última confirmação; a reserva é
+//     "arp -a" (traduzida conforme o idioma; só IP e MAC são lidos).
+//   - Linux: "ip -4 -s neigh" (com tempo); a reserva é /proc/net/arp.
+//   - macOS e outros Unix: "arp -an" (sem tempo).
 //
 // Os parsers são funções puras, testadas com saídas reais.
 package arp
@@ -22,7 +23,10 @@ import (
 type Entry struct {
 	IP    string `json:"ip"`
 	MAC   string `json:"mac"`   // minúsculo, separado por ":", 2 dígitos por byte
-	Iface string `json:"iface"` // nome (Linux/macOS) ou IP da interface (Windows)
+	Iface string `json:"iface"` // nome da interface (no "arp -a" do Windows, o IP dela)
+	// SeenMs: milissegundos desde a última vez que o vizinho confirmou estar na rede (respondeu ARP).
+	// nil quando o sistema não informa (macOS, /proc/net/arp): o app então não o trata como online.
+	SeenMs *int64 `json:"seenMs,omitempty"`
 }
 
 // NormalizeMAC aceita "a8-b5-7c-fe-2a-5c", "A8:B5:7C:FE:2A:5C" ou "a8:b5:7c:fe:2a:5" (macOS
@@ -60,6 +64,10 @@ func usable(ip netip.Addr, mac string) bool {
 }
 
 func add(out map[string]Entry, ipText, macText, iface string) {
+	addSeen(out, ipText, macText, iface, nil)
+}
+
+func addSeen(out map[string]Entry, ipText, macText, iface string, seenMs *int64) {
 	ip, err := netip.ParseAddr(ipText)
 	if err != nil {
 		return
@@ -68,7 +76,7 @@ func add(out map[string]Entry, ipText, macText, iface string) {
 	if !usable(ip, mac) {
 		return
 	}
-	out[ip.String()] = Entry{IP: ip.String(), MAC: mac, Iface: iface}
+	out[ip.String()] = Entry{IP: ip.String(), MAC: mac, Iface: iface, SeenMs: seenMs}
 }
 
 func sorted(m map[string]Entry) []Entry {
@@ -139,4 +147,77 @@ func ParseLinuxProc(text string) []Entry {
 		add(out, f[0], f[3], f[5])
 	}
 	return sorted(out)
+}
+
+var neighRow = regexp.MustCompile(`^(\d+\.\d+\.\d+\.\d+) dev (\S+) lladdr ([0-9a-fA-F:]+)\b.*?\bused \d+/(\d+)/\d+.*\b(REACHABLE|STALE|DELAY|PROBE|PERMANENT|NOARP)\s*$`)
+
+// ParseIPNeigh lê "ip -4 -s neigh show" do Linux:
+// "192.168.1.1 dev wlan0 lladdr 6c:44:2a:d9:71:a6 used 30/12/5 probes 1 REACHABLE".
+// O 2º número de "used" é há quantos segundos o vizinho foi confirmado. FAILED/INCOMPLETE ficam de fora.
+func ParseIPNeigh(text string) []Entry {
+	out := map[string]Entry{}
+	sc := bufio.NewScanner(strings.NewReader(text))
+	for sc.Scan() {
+		m := neighRow.FindStringSubmatch(strings.TrimSpace(sc.Text()))
+		if m == nil {
+			continue
+		}
+		var seen *int64
+		if m[5] != "PERMANENT" && m[5] != "NOARP" {
+			sec, _ := strconv.ParseInt(m[4], 10, 64)
+			ms := sec * 1000
+			seen = &ms
+		}
+		addSeen(out, m[1], m[3], m[2], seen)
+	}
+	return sorted(out)
+}
+
+// Estados do vizinho no Windows (NL_NEIGHBOR_STATE).
+const (
+	winUnreachable = 0
+	winIncomplete  = 1
+	winPermanent   = 6
+	winRowSize     = 88 // sizeof(MIB_IPNET_ROW2) em 32 e 64 bits
+)
+
+// ParseIpNetTable2 lê a memória de um MIB_IPNET_TABLE2 (GetIpNetTable2): NumEntries (4 bytes) + 4 de
+// alinhamento + linhas de 88 bytes. Em cada linha: família (0), IPv4 (4..8), índice da interface (28),
+// MAC (40..), tamanho do MAC (72), estado (76) e ReachabilityTime (84), que nos estados Reachable/Stale/
+// Delay/Probe é o tempo em ms desde a última confirmação. [ifName] traduz o índice em nome.
+func ParseIpNetTable2(b []byte, ifName func(uint32) string) []Entry {
+	out := map[string]Entry{}
+	if len(b) < 8 {
+		return nil
+	}
+	n := int(le32(b[0:]))
+	for i := 0; i < n; i++ {
+		start := 8 + i*winRowSize
+		if start+winRowSize > len(b) {
+			break
+		}
+		row := b[start : start+winRowSize]
+		if le16(row[0:]) != 2 { // AF_INET
+			continue
+		}
+		state := le32(row[76:])
+		macLen := int(le32(row[72:]))
+		if state == winUnreachable || state == winIncomplete || macLen != 6 {
+			continue
+		}
+		ip := netip.AddrFrom4([4]byte(row[4:8]))
+		mac := fmt.Sprintf("%x:%x:%x:%x:%x:%x", row[40], row[41], row[42], row[43], row[44], row[45])
+		var seen *int64
+		if state != winPermanent {
+			ms := int64(le32(row[84:]))
+			seen = &ms
+		}
+		addSeen(out, ip.String(), mac, ifName(le32(row[28:])), seen)
+	}
+	return sorted(out)
+}
+
+func le16(b []byte) uint16 { return uint16(b[0]) | uint16(b[1])<<8 }
+func le32(b []byte) uint32 {
+	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
 }

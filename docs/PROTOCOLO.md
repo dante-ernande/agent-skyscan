@@ -47,19 +47,38 @@ O código vale 10 minutos e serve para um pareamento só. O agente guarda apenas
 
 `sweep=1` pede ao agente que "acorde" a tabela ARP antes de ler: manda 1 byte UDP para cada IP das suas
 sub-redes (até /22; redes maiores só no /24 do próprio IP) e espera 1,5 s. Acontece no máximo uma vez a cada 20 s;
-a resposta diz se varreu (`swept`).
+a resposta diz se varreu (`swept`). Além disso, o agente varre sozinho ao iniciar e a cada minuto, para manter
+`seenMs` atual entre um scan e outro.
 
 ```json
 {
   "id": "57277b8350ed32b5", "name": "LUKE", "time": 1796872417751, "swept": true,
   "self": [{"iface":"Ethernet","ip":"192.168.100.65","prefix":24,"mac":"08:60:6e:71:dc:cd"}],
-  "neighbors": [{"ip":"192.168.100.1","mac":"6c:44:2a:d9:71:a6","iface":"192.168.100.65"}]
+  "neighbors": [{"ip":"192.168.100.1","mac":"6c:44:2a:d9:71:a6","iface":"Ethernet","seenMs":2000}]
 }
 ```
 
 - `self`: as interfaces do próprio PC (o PC não aparece na própria tabela ARP).
 - `neighbors`: só IPv4, sem broadcast/multicast; MAC minúsculo com `:`.
-- `iface`: nome da interface (Linux/macOS) ou IP da interface (Windows).
+- `iface`: nome da interface (no Windows, IP da interface quando a leitura cai no `arp -a`).
+- `seenMs` (agente 0.2+, opcional): ms desde que o vizinho confirmou estar na rede (resposta ARP). Windows
+  (`GetIpNetTable2`) e Linux (`ip -s neigh`); ausente no macOS e quando o sistema não informa. O sistema reconfirma
+  um vizinho ~45 s depois da última resposta, se houver tráfego: com a varredura de minuto em minuto, quem está na
+  rede fica abaixo de ~70 s. O app conta como online quem tem `seenMs` ≤ 150 000, mesmo sem responder ao scan.
+  Campo novo e opcional: o protocolo continua na versão 1.
+
+### Comandos locais (só do próprio PC)
+
+Usados pela linha de comando (`parear`, `status`, `esquecer`, `instalar`) para falar com o agente que já está rodando.
+Só aceitos de `127.0.0.1`/`::1` e com o cabeçalho `X-SkyScan-Local: 1` (um site aberto no navegador não consegue
+mandar esse cabeçalho sem permissão, então não dispara esses comandos). Fora disso: 403.
+
+| Método e caminho | O quê |
+|---|---|
+| `POST /v1/local/code` | gera um código de pareamento: `{"code":"579105","minutes":10}` |
+| `GET /v1/local/status` | `{"info":{…},"clients":[{"name":"…","paired":"…","lastSeen":"…"}]}` (sem hashes) |
+| `POST /v1/local/forget` | desparea todos os celulares (204) |
+| `POST /v1/local/quit` | encerra o agente (204) |
 
 ## Segurança (limites conhecidos)
 

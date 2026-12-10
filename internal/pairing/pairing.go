@@ -35,7 +35,7 @@ var (
 // Client é um celular pareado.
 type Client struct {
 	Name      string    `json:"name"`
-	TokenHash string    `json:"tokenHash"`
+	TokenHash string    `json:"tokenHash,omitempty"`
 	Paired    time.Time `json:"paired"`
 	LastSeen  time.Time `json:"lastSeen,omitempty"`
 }

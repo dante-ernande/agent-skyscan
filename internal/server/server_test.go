@@ -177,3 +177,58 @@ func TestDiscovery(t *testing.T) {
 		t.Fatalf("%s %v", buf[:n], err)
 	}
 }
+
+func (f *fixture) localDo(method, path, remote string, header bool) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, nil)
+	r.RemoteAddr = remote
+	if header {
+		r.Header.Set(LocalHeader, "1")
+	}
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, r)
+	return w
+}
+
+func TestLocalCommandsOnlyFromThisPC(t *testing.T) {
+	f := newFixture(t)
+	if w := f.localDo("POST", "/v1/local/code", phone, true); w.Code != http.StatusForbidden {
+		t.Fatalf("celular pediu código: %d", w.Code)
+	}
+	if w := f.localDo("POST", "/v1/local/code", "127.0.0.1:5000", false); w.Code != http.StatusForbidden {
+		t.Fatalf("sem cabeçalho (navegador): %d", w.Code)
+	}
+	w := f.localDo("POST", "/v1/local/code", "127.0.0.1:5000", true)
+	var c LocalCode
+	_ = json.Unmarshal(w.Body.Bytes(), &c)
+	if w.Code != 200 || len(c.Code) != 6 || c.Minutes != 10 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	// o código dado ao terminal pareia o celular
+	pw := f.do("POST", "/v1/pair", `{"code":"`+c.Code+`","client":"A52s"}`, "", phone)
+	if pw.Code != 200 {
+		t.Fatalf("pair com código do terminal: %d %s", pw.Code, pw.Body)
+	}
+}
+
+func TestLocalStatusHidesTokens(t *testing.T) {
+	f := newFixture(t)
+	f.pair(t)
+	w := f.localDo("GET", "/v1/local/status", "[::1]:5000", true)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"name":"A52s"`) || strings.Contains(w.Body.String(), "tokenHash") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestLocalQuit(t *testing.T) {
+	f := newFixture(t)
+	quit := make(chan struct{})
+	f.srv.Quit = func() { close(quit) }
+	if w := f.localDo("POST", "/v1/local/quit", "127.0.0.1:5000", true); w.Code != http.StatusNoContent {
+		t.Fatalf("%d", w.Code)
+	}
+	select {
+	case <-quit:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Quit não foi chamado")
+	}
+}
