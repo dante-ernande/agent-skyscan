@@ -1,7 +1,7 @@
 name: Release
 
-# Uma tag "v1.2.3" testa nos 3 sistemas, gera os 6 executáveis e publica a release
-# com as notas da seção "## 1.2.3" do CHANGELOG.md.
+# Uma tag "v1.2.3" testa nos 3 sistemas, gera os 6 executáveis e publica a release com as notas da seção
+# "## 1.2.3" do CHANGELOG.md. Os do macOS são compilados num Mac (cgo/Cocoa, para o ícone na barra de menus).
 on:
   push:
     tags: ["v*"]
@@ -13,16 +13,47 @@ jobs:
   test:
     uses: ./.github/workflows/ci.yml
 
-  release:
+  darwin:
     needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: build macOS (Intel e Apple Silicon, com Cocoa)
+        run: TARGETS="darwin/amd64 darwin/arm64" bash scripts/build.sh "${GITHUB_REF_NAME#v}"
+      - name: conferir arquitetura e Cocoa
+        run: |
+          for f in dist/skyscan-agent-*-darwin-*; do
+            file "$f"
+            otool -L "$f" | grep -q Cocoa.framework || { echo "$f sem Cocoa"; exit 1; }
+          done
+          file dist/*-darwin-amd64 | grep -q x86_64
+          file dist/*-darwin-arm64 | grep -q arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: darwin
+          path: dist/skyscan-agent-*-darwin-*
+
+  release:
+    needs: [test, darwin]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: build
-        run: bash scripts/build.sh "${GITHUB_REF_NAME#v}"
+      - name: build Windows e Linux
+        run: TARGETS="windows/amd64 windows/arm64 linux/amd64 linux/arm64" bash scripts/build.sh "${GITHUB_REF_NAME#v}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: darwin
+          path: dist
+      - name: SHA256SUMS dos 6
+        run: |
+          cd dist && rm -f SHA256SUMS.txt && chmod +x skyscan-agent-* && sha256sum skyscan-agent-* | tee SHA256SUMS.txt
+          test "$(ls skyscan-agent-* | wc -l)" -eq 6
       - name: notas do CHANGELOG
         run: |
           v="${GITHUB_REF_NAME#v}"

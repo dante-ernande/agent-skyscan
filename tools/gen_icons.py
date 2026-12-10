@@ -29,12 +29,27 @@ def render(size: int) -> Image.Image:
     return img.resize((size, size), Image.LANCZOS)
 
 
+def render_template(px: int) -> Image.Image:
+    """Ícone "template" da barra de menus do macOS: só preto + transparência (o sistema pinta conforme o tema),
+    sem o fundo menta; o desenho ocupa a altura toda, como os ícones do sistema."""
+    big = px * SS
+    img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    scale, off = big / 74.0, -12.0
+    pt = lambda x, y: ((x + off) * scale, (y + off) * scale)
+    d.line([pt(*p) for p in S_PATH], fill=(0, 0, 0, 255), width=round(14 * scale), joint="curve")
+    d.rectangle([*pt(72, 13.5), *pt(85, 26.5)], fill=(0, 0, 0, 255))
+    return img.resize((px, px), Image.LANCZOS)
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     for s in (16, 20, 24, 32, 48, 64):
         render(s).save(OUT / f"icon{s}.png")
     render(256).save(OUT / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)])
     render(180).save(OUT / "icon180.png")
+    render_template(18).save(OUT / "menubar18.png")  # 1x
+    render_template(36).save(OUT / "menubar36.png")  # Retina (2x)
     # fabricantes por prefixo de MAC: a mesma tabela do app (tools/oui_table.py do SkyScan), comprimida
     app_oui = Path(__file__).resolve().parents[2] / "IP_SCAN" / "app" / "src" / "main" / "assets" / "oui.txt"
     if app_oui.exists():

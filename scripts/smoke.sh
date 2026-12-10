@@ -54,6 +54,9 @@ code_rebind=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: ataque.exemplo" "
 [ "$code_rebind" = 403 ] || fail "painel aceitou Host de fora (DNS rebinding): $code_rebind"
 "$BIN" status | grep -q "Pareamentos em" || fail "status sem a pasta"
 
+step "log do agente em segundo plano"
+cat "$DATA/agent.log" 2>/dev/null | tail -5
+
 step desinstalar
 "$BIN" desinstalar | tee "$WORK/uninstall.txt"
 grep -q "Desinstalado" "$WORK/uninstall.txt" || fail "desinstalar"

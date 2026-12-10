@@ -1,5 +1,6 @@
-// Package tray mostra o ícone do agente na bandeja do Windows (área de notificação), com menu e avisos.
-// Nos outros sistemas não faz nada: lá o painel abre com "skyscan-agent painel".
+// Package tray mostra o ícone do agente na bandeja do Windows ou na barra de menus do macOS, com menu e avisos.
+// Run tem de ser chamado na goroutine principal (no macOS o Cocoa só roda na thread principal) e volta quando
+// ctx acaba. No Linux (e no macOS compilado sem cgo) não há ícone: o painel abre com "skyscan-agent painel".
 package tray
 
 // Item é uma linha do menu; Label vazio = separador.

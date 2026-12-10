@@ -1,6 +1,6 @@
 # Gera o agente para Windows, macOS e Linux em dist/.
-# Uso: .\build.ps1 [-Version 1.1.0]
-param([string]$Version = "1.1.0")
+# Uso: .\build.ps1 [-Version 1.2.0]
+param([string]$Version = "1.2.0")
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 

@@ -279,11 +279,25 @@ func fromThisPC(r *http.Request) bool {
 	return false
 }
 
-func who(r *http.Request) string {
-	if f := r.Header.Get(FromHeader); f == "painel" || f == "bandeja" {
-		return f
+// by e from dizem quem pediu, com o artigo certo: "pelo terminal", "pela bandeja"; "do painel", "da bandeja".
+func by(r *http.Request) string {
+	switch r.Header.Get(FromHeader) {
+	case "painel":
+		return "pelo painel"
+	case "bandeja":
+		return "pela bandeja"
 	}
-	return "terminal"
+	return "pelo terminal"
+}
+
+func from(r *http.Request) string {
+	switch r.Header.Get(FromHeader) {
+	case "painel":
+		return "do painel"
+	case "bandeja":
+		return "da bandeja"
+	}
+	return "do terminal"
 }
 
 // LocalCode é a resposta de POST /v1/local/code.
@@ -294,7 +308,7 @@ type LocalCode struct {
 
 func (s *Server) localCode(w http.ResponseWriter, r *http.Request) {
 	code := s.Store.NewCode()
-	s.Logf("Novo código de pareamento pedido pelo %s", who(r))
+	s.Logf("Novo código de pareamento pedido %s", by(r))
 	writeJSON(w, http.StatusOK, LocalCode{Code: code, Minutes: int(pairing.CodeTTL.Minutes())})
 }
 
@@ -331,7 +345,7 @@ func (s *Server) localStatus(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) localQuit(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 	if s.Quit != nil {
-		s.Logf("Encerrando a pedido do %s", who(r))
+		s.Logf("Encerrando a pedido %s", from(r))
 		go s.Quit()
 	}
 }
@@ -341,7 +355,7 @@ func (s *Server) localForget(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal"})
 		return
 	}
-	s.Logf("Todos os celulares foram despareados pelo %s", who(r))
+	s.Logf("Todos os celulares foram despareados %s", by(r))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -362,7 +376,7 @@ func (s *Server) localUnpair(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal"})
 		return
 	}
-	s.Logf("Despareado pelo %s: %s", who(r), name)
+	s.Logf("Despareado %s: %s", by(r), name)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -34,7 +34,7 @@ que passa a mostrar o fabricante e a reconhecer melhor cada aparelho entre um sc
 4. Pronto. Cada scan do app pergunta ao agente os MACs. Aparelhos que não respondem ao scan do celular
    (bloqueiam ping e TCP), mas que o PC viu na rede há pouco, também entram na lista (Windows e Linux).
 
-### Painel e ícone na bandeja
+### Painel e ícone na bandeja / barra de menus
 
 O agente tem um painel no navegador, que só abre no próprio PC: `skyscan-agent painel` (ou
 http://127.0.0.1:47613/painel). Mostra o código para parear, os celulares pareados (com "Desparear"), os aparelhos
@@ -44,6 +44,9 @@ No Windows, instalado (`skyscan-agent instalar`), o agente fica com um ícone na
 para abrir o painel; botão direito para parear um celular, varrer a rede ou encerrar. Quando um celular pareia,
 aparece uma notificação. O Windows 11 esconde ícones novos na setinha **^**: para deixá-lo sempre visível, arraste-o
 para a barra ou ligue-o em Configurações › Personalização › Barra de tarefas › Outros ícones da bandeja.
+
+No macOS, instalado, o ícone fica na barra de menus, no alto da tela, com o mesmo menu (sem ícone no Dock).
+No Linux não há ícone: use `skyscan-agent painel`.
 
 ### Rodar sempre, sem terminal
 
@@ -86,7 +89,8 @@ Detalhes do protocolo em [docs/PROTOCOLO.md](docs/PROTOCOLO.md).
 
 ## Desenvolvimento
 
-Go 1.23, só a biblioteca padrão.
+Go 1.23, só a biblioteca padrão. O ícone da barra de menus do macOS usa cgo (Cocoa): só existe quando o executável
+é compilado num Mac (com as Command Line Tools); compilado em outro sistema, o agente do macOS funciona igual, sem o ícone.
 
 ```
 go test ./...
@@ -109,7 +113,7 @@ internal/server         descoberta UDP, API HTTP e comandos locais
 internal/service        instalar/desinstalar o segundo plano (Windows, macOS, Linux)
 internal/localctl       a linha de comando falando com o agente que já está rodando
 internal/server/panel   o painel (HTML/CSS/JS embutidos; só 127.0.0.1)
-internal/tray           ícone na bandeja do Windows (API do Windows direto, sem dependências)
+internal/tray           ícone na bandeja do Windows (API Win32 direto) e na barra de menus do macOS (Cocoa, cgo)
 internal/assets         ícones e tabela de fabricantes por MAC (gerados por tools/gen_icons.py)
 rsrc_windows_*.syso     ícone, versão e manifesto do .exe (tools/gen_winres.py <versão>, a cada versão nova)
 scripts/                build.sh (release) e smoke.sh (teste de ponta a ponta)

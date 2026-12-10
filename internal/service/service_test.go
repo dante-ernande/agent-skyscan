@@ -60,7 +60,8 @@ func TestPatchGUIOnRealBinary(t *testing.T) {
 func TestLaunchdPlist(t *testing.T) {
 	p := LaunchdPlist("/Users/a&b/skyscan-agent", "/tmp/log", []string{"-nome", "PC <sala>"})
 	for _, want := range []string{"<string>com.skyscan.agent</string>", "<string>/Users/a&amp;b/skyscan-agent</string>", "<string>--fundo</string>",
-		"<string>-nome</string>\n\t\t<string>PC &lt;sala&gt;</string>\n\t</array>", "<key>RunAtLoad</key>"} {
+		"<string>-nome</string>\n\t\t<string>PC &lt;sala&gt;</string>\n\t</array>", "<key>RunAtLoad</key>",
+		"<key>SuccessfulExit</key>\n\t\t<false/>"} { // "Encerrar" vale até o próximo login
 		if !strings.Contains(p, want) {
 			t.Fatalf("faltou %q em\n%s", want, p)
 		}

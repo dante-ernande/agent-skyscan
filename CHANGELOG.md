@@ -2,6 +2,13 @@
 
 Cada versão tem uma seção `## X.Y.Z`; a release automática (tag `vX.Y.Z`) publica o texto dela.
 
+## 1.2.0
+
+- **Ícone na barra de menus do macOS**: o S do SkyScan no alto da tela (preto ou branco, conforme o tema), com o mesmo menu do Windows: Abrir painel, Parear um celular, Varrer a rede, Encerrar. Sem ícone no Dock. Notificação do macOS quando um celular pareia.
+- Os executáveis do macOS agora são compilados num Mac (Intel e Apple Silicon, macOS 11 ou mais novo).
+- macOS: "Encerrar o agente" vale até o próximo login (antes o launchd o ligava de novo na hora).
+- Mensagens do log com a concordância certa ("a pedido da bandeja").
+
 ## 1.1.0
 
 - **Painel no navegador** (`skyscan-agent painel`, só no próprio PC): código de pareamento, celulares pareados com "Desparear", aparelhos da rede com MAC, **fabricante** e há quanto tempo responderam, redes do PC e atividade recente. Claro ou escuro, como o sistema.

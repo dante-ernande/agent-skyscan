@@ -18,6 +18,16 @@ func TestIconPNG(t *testing.T) {
 	}
 }
 
+func TestMenubarPNG(t *testing.T) {
+	x1, x2 := MenubarPNG()
+	for want, b := range map[int][]byte{18: x1, 36: x2} {
+		img, err := png.Decode(bytes.NewReader(b))
+		if err != nil || img.Bounds().Dx() != want {
+			t.Fatalf("menubar %d: %v", want, err)
+		}
+	}
+}
+
 func TestVendor(t *testing.T) {
 	if v := Vendor("00:00:02:12:34:56"); v != "Xerox" {
 		t.Fatalf("Xerox: %q", v)

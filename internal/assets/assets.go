@@ -11,7 +11,7 @@ import (
 	"sync"
 )
 
-//go:embed icon16.png icon20.png icon24.png icon32.png icon48.png icon64.png icon180.png oui.txt.gz
+//go:embed icon16.png icon20.png icon24.png icon32.png icon48.png icon64.png icon180.png oui.txt.gz menubar18.png menubar36.png
 var files embed.FS
 
 // IconSizes são os tamanhos de PNG disponíveis, do menor para o maior.
@@ -28,6 +28,13 @@ func IconPNG(px int) []byte {
 	}
 	b, _ := files.ReadFile("icon" + itoa(pick) + ".png")
 	return b
+}
+
+// MenubarPNG devolve o ícone "template" da barra de menus do macOS (preto + transparência), em 1x e 2x.
+func MenubarPNG() (x1, x2 []byte) {
+	x1, _ = files.ReadFile("menubar18.png")
+	x2, _ = files.ReadFile("menubar36.png")
+	return x1, x2
 }
 
 func itoa(n int) string {

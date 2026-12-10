@@ -30,6 +30,11 @@ jobs:
         run: go test ./...
       - name: build
         run: go build -o skyscan-agent-ci${{ runner.os == 'Windows' && '.exe' || '' }} .
+      - name: macOS com Cocoa (ícone na barra de menus) e sem cgo
+        if: runner.os == 'macOS'
+        run: |
+          otool -L skyscan-agent-ci | grep Cocoa.framework
+          CGO_ENABLED=0 go build -o /dev/null .
       # O Linux do GitHub não tem sessão de usuário: liga o systemd --user como num login.
       - name: systemd --user (Linux)
         if: runner.os == 'Linux'

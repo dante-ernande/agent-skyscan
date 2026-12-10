@@ -29,8 +29,8 @@ import (
 	"github.com/dante-ernande/agent-skyscan/internal/tray"
 )
 
-// version é trocada no build: -ldflags "-X main.version=1.1.0".
-var version = "1.1.0"
+// version é trocada no build: -ldflags "-X main.version=1.2.0".
+var version = "1.2.0"
 
 // out recebe as mensagens: o terminal, ou o arquivo agent.log em segundo plano.
 var out io.Writer = os.Stdout
@@ -213,17 +213,18 @@ func run(o options) error {
 			srv.OnPair = func(client string) {
 				tray.Notify("Celular pareado", client+" agora recebe os MACs deste PC.")
 			}
-			go func() {
-				if err := tray.Run(ctx, trayConfig(o, store, stop)); err != nil {
-					logf("Bandeja: %v", err)
-				}
-			}()
 		}
 	} else {
 		banner(srv.Info, store)
 		go readKeys(ctx, store)
 	}
 
+	// O ícone (bandeja do Windows, barra de menus do macOS) roda aqui, na goroutine principal: o Cocoa exige.
+	if o.fundo && tray.Supported() {
+		if err := tray.Run(ctx, trayConfig(o, store, stop)); err != nil {
+			logf("Ícone: %v", err)
+		}
+	}
 	<-ctx.Done()
 	logf("Encerrando…")
 	_ = store.Flush()
@@ -347,6 +348,9 @@ func install(o options) error {
 		fmt.Println("O ícone do SkyScan fica na bandeja, perto do relógio (talvez escondido na setinha ^).")
 		fmt.Println("Se o Firewall do Windows perguntar, marque Redes privadas e clique em Permitir.")
 	case "darwin":
+		if tray.Supported() {
+			fmt.Println("O ícone do SkyScan fica na barra de menus, no alto da tela.")
+		}
 		fmt.Println("Se o macOS perguntar se o skyscan-agent pode aceitar conexões de entrada, clique em Permitir.")
 	}
 	fmt.Println("Painel (só neste PC):", panelURL(o.port), " · ou: skyscan-agent painel")
