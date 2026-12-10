@@ -2,6 +2,14 @@
 
 Cada versão tem uma seção `## X.Y.Z`; a release automática (tag `vX.Y.Z`) publica o texto dela.
 
+## 1.1.0
+
+- **Painel no navegador** (`skyscan-agent painel`, só no próprio PC): código de pareamento, celulares pareados com "Desparear", aparelhos da rede com MAC, **fabricante** e há quanto tempo responderam, redes do PC e atividade recente. Claro ou escuro, como o sistema.
+- **Ícone na bandeja do Windows**: clique abre o painel; menu com Parear um celular, Varrer a rede e Encerrar; notificação quando um celular pareia.
+- O `.exe` do Windows tem ícone, nome e versão (aparece como "SkyScan Agent" nas notificações e no Gerenciador de Tarefas).
+- Segurança: comandos locais e painel conferem também o cabeçalho `Host` (barra "DNS rebinding").
+- README: Firewall do macOS (clique em Permitir na primeira vez).
+
 ## 1.0.0
 
 - **Testado de verdade nos 3 sistemas**: a cada mudança, o GitHub Actions roda os testes e um teste de ponta a ponta do executável (instalar, parear pela API, consultar, desinstalar) no Windows, no Linux (systemd) e no macOS (launchd).

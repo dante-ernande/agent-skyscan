@@ -20,18 +20,23 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dante-ernande/agent-skyscan/internal/browser"
 	"github.com/dante-ernande/agent-skyscan/internal/lan"
 	"github.com/dante-ernande/agent-skyscan/internal/localctl"
 	"github.com/dante-ernande/agent-skyscan/internal/pairing"
 	"github.com/dante-ernande/agent-skyscan/internal/server"
 	"github.com/dante-ernande/agent-skyscan/internal/service"
+	"github.com/dante-ernande/agent-skyscan/internal/tray"
 )
 
-// version é trocada no build: -ldflags "-X main.version=1.0.0".
-var version = "1.0.0"
+// version é trocada no build: -ldflags "-X main.version=1.1.0".
+var version = "1.1.0"
 
 // out recebe as mensagens: o terminal, ou o arquivo agent.log em segundo plano.
 var out io.Writer = os.Stdout
+
+// recent guarda as últimas mensagens para o painel.
+var recent = &server.LogBook{}
 
 type options struct {
 	port  int
@@ -82,6 +87,8 @@ func main() {
 		err = pairCode(o)
 	case "status":
 		err = status(o)
+	case "painel":
+		err = openPanel(o)
 	case "esquecer":
 		err = forget(o)
 	case "versao", "version":
@@ -104,6 +111,7 @@ func usage() {
 Uso:
   skyscan-agent                 roda no terminal (Ctrl+C para sair)
   skyscan-agent instalar        roda sozinho em segundo plano, inclusive depois de reiniciar o PC
+  skyscan-agent painel          abre o painel no navegador (celulares, aparelhos da rede, código)
   skyscan-agent parear          mostra um código para parear um celular (com o agente rodando)
   skyscan-agent status          diz se está rodando e quais celulares estão pareados
   skyscan-agent desinstalar     para o segundo plano e apaga a cópia instalada
@@ -126,8 +134,12 @@ func defaultDataDir() string {
 }
 
 func logf(format string, args ...any) {
-	fmt.Fprintf(out, "%s  %s\n", time.Now().Format("02/01 15:04:05"), fmt.Sprintf(format, args...))
+	line := fmt.Sprintf("%s  %s", time.Now().Format("02/01 15:04:05"), fmt.Sprintf(format, args...))
+	recent.Add(line)
+	fmt.Fprintln(out, line)
 }
+
+func panelURL(port int) string { return fmt.Sprintf("http://127.0.0.1:%d/painel", port) }
 
 // openLog abre agent.log na pasta de dados (recomeça se passar de 1 MB).
 func openLog(dir string) io.Writer {
@@ -164,6 +176,7 @@ func run(o options) error {
 		SweepEvery: 20 * time.Second,
 		Quit:       stop,
 		DataDir:    o.data,
+		Log:        recent,
 	}
 
 	addr := ":" + strconv.Itoa(o.port)
@@ -196,6 +209,16 @@ func run(o options) error {
 
 	if o.fundo {
 		logf("SkyScan Agent %s em segundo plano · %s · porta %d", version, o.name, o.port)
+		if tray.Supported() {
+			srv.OnPair = func(client string) {
+				tray.Notify("Celular pareado", client+" agora recebe os MACs deste PC.")
+			}
+			go func() {
+				if err := tray.Run(ctx, trayConfig(o, store, stop)); err != nil {
+					logf("Bandeja: %v", err)
+				}
+			}()
+		}
 	} else {
 		banner(srv.Info, store)
 		go readKeys(ctx, store)
@@ -218,7 +241,8 @@ func banner(info server.Info, store *pairing.Store) {
 	for _, it := range ifs {
 		fmt.Printf("Rede: %s · %s/%d\n", it.Name, it.IP, it.Prefix)
 	}
-	fmt.Printf("Ouvindo na porta %d (TCP e UDP).\n\n", info.Port)
+	fmt.Printf("Ouvindo na porta %d (TCP e UDP).\n", info.Port)
+	fmt.Printf("Painel (só neste PC): %s\n\n", panelURL(info.Port))
 	if clients := store.Clients(); len(clients) == 0 {
 		showCode(store.NewCode(), int(pairing.CodeTTL.Minutes()))
 	} else {
@@ -242,6 +266,52 @@ func readKeys(ctx context.Context, store *pairing.Store) {
 		}
 		showCode(store.NewCode(), int(pairing.CodeTTL.Minutes()))
 	}
+}
+
+// trayConfig monta o ícone da bandeja (Windows): dica, menu e clique abrindo o painel.
+func trayConfig(o options, store *pairing.Store, stop func()) tray.Config {
+	open := func(hash string) func() {
+		return func() {
+			if err := browser.Open(panelURL(o.port) + hash); err != nil {
+				logf("Não consegui abrir o navegador: %v", err)
+			}
+		}
+	}
+	phones := func() string {
+		switch n := len(store.Clients()); n {
+		case 0:
+			return "nenhum celular pareado"
+		case 1:
+			return "1 celular pareado"
+		default:
+			return fmt.Sprintf("%d celulares pareados", n)
+		}
+	}
+	return tray.Config{
+		Tooltip: func() string { return "SkyScan Agent · " + o.name + "\n" + phones() },
+		OnClick: open(""),
+		Menu: func() []tray.Item {
+			return []tray.Item{
+				{Label: "SkyScan Agent " + version + " · " + o.name, Disabled: true},
+				{Label: phones(), Disabled: true},
+				{},
+				{Label: "Abrir painel", Default: true, Action: open("")},
+				{Label: "Parear um celular…", Action: open("#parear")},
+				{Label: "Varrer a rede agora", Action: open("#varrer")},
+				{},
+				{Label: "Encerrar o agente", Action: func() { logf("Encerrando a pedido da bandeja"); stop() }},
+			}
+		},
+	}
+}
+
+func openPanel(o options) error {
+	if !localctl.Running(o.port) {
+		return errors.New("o agente não está rodando. Rode \"skyscan-agent\" (no terminal) ou \"skyscan-agent instalar\"")
+	}
+	url := panelURL(o.port)
+	fmt.Println("Painel:", url)
+	return browser.Open(url)
 }
 
 func selfPath() (string, error) {
@@ -272,9 +342,14 @@ func install(o options) error {
 	}
 	fmt.Printf("Instalado em %s\n", p.Exe)
 	fmt.Println("O agente agora roda em segundo plano e inicia sozinho quando você entra no computador.")
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
+		fmt.Println("O ícone do SkyScan fica na bandeja, perto do relógio (talvez escondido na setinha ^).")
 		fmt.Println("Se o Firewall do Windows perguntar, marque Redes privadas e clique em Permitir.")
+	case "darwin":
+		fmt.Println("Se o macOS perguntar se o skyscan-agent pode aceitar conexões de entrada, clique em Permitir.")
 	}
+	fmt.Println("Painel (só neste PC):", panelURL(o.port), " · ou: skyscan-agent painel")
 	if !localctl.WaitRunning(o.port, 10*time.Second) {
 		fmt.Println("Atenção: o agente ainda não respondeu. Confira com: skyscan-agent status")
 		return nil

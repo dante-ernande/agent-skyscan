@@ -34,6 +34,8 @@ var (
 
 // Client é um celular pareado.
 type Client struct {
+	// ID só existe nas respostas locais (painel): os 12 primeiros caracteres do hash. Não vai para o disco.
+	ID        string    `json:"id,omitempty"`
 	Name      string    `json:"name"`
 	TokenHash string    `json:"tokenHash,omitempty"`
 	Paired    time.Time `json:"paired"`
@@ -102,6 +104,37 @@ func (s *Store) NewCode() string {
 	s.codeEnd = s.now().Add(CodeTTL)
 	s.attempts = 0
 	return s.code
+}
+
+// ActiveCode devolve o código de pareamento ainda válido (e quando vence), ou "" se não houver.
+func (s *Store) ActiveCode() (string, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.code == "" || !s.now().Before(s.codeEnd) {
+		return "", time.Time{}
+	}
+	return s.code, s.codeEnd
+}
+
+// ClientID é o identificador de um pareado no painel (prefixo do hash do token; não revela o token).
+func ClientID(tokenHash string) string {
+	if len(tokenHash) < 12 {
+		return tokenHash
+	}
+	return tokenHash[:12]
+}
+
+// ForgetID remove o pareado com esse [ClientID] e devolve o nome dele.
+func (s *Store) ForgetID(id string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, c := range s.data.Clients {
+		if len(id) >= 12 && ClientID(c.TokenHash) == id {
+			s.data.Clients = append(s.data.Clients[:i], s.data.Clients[i+1:]...)
+			return c.Name, s.save()
+		}
+	}
+	return "", ErrNotFound
 }
 
 // Pair troca o código por um token novo. [left] = tentativas restantes quando o código está errado.

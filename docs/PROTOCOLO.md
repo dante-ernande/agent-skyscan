@@ -71,8 +71,9 @@ a resposta diz se varreu (`swept`). Além disso, o agente varre sozinho ao inici
 ### Comandos locais (só do próprio PC)
 
 Usados pela linha de comando (`parear`, `status`, `esquecer`, `instalar`) para falar com o agente que já está rodando.
-Só aceitos de `127.0.0.1`/`::1` e com o cabeçalho `X-SkyScan-Local: 1` (um site aberto no navegador não consegue
-mandar esse cabeçalho sem permissão, então não dispara esses comandos). Fora disso: 403.
+Só aceitos de `127.0.0.1`/`::1`, com o cabeçalho `Host` também de loopback (`127.0.0.1`, `localhost`, `[::1]`;
+barra o "DNS rebinding") e com o cabeçalho `X-SkyScan-Local: 1` (um site aberto no navegador não consegue mandar
+esse cabeçalho sem permissão). Fora disso: 403. `X-SkyScan-From: painel|bandeja` só muda o texto do log.
 
 | Método e caminho | O quê |
 |---|---|
@@ -80,6 +81,15 @@ mandar esse cabeçalho sem permissão, então não dispara esses comandos). Fora
 | `GET /v1/local/status` | `{"info":{…},"clients":[{"name":"…","paired":"…","lastSeen":"…"}]}` (sem hashes) |
 | `POST /v1/local/forget` | desparea todos os celulares (204) |
 | `POST /v1/local/quit` | encerra o agente (204) |
+| `POST /v1/local/unpair` | `{"id":"<12 hex>"}` desparea um celular (o `id` vem do status); 204, 404 se não existe |
+| `GET /v1/local/neighbors[?sweep=1]` | `{"time","swept","self":[…],"devices":[{"ip","mac","iface","seenMs","vendor"}]}` |
+
+O status também traz `code`/`codeEnd` (código de pareamento ativo) e `log` (últimas mensagens).
+
+### Painel
+
+`GET /painel` (e `/painel/app.js`, `/painel/app.css`, `/painel/icon.png`; `/` redireciona) serve o painel, com as
+mesmas regras de loopback e `Host`, e `Content-Security-Policy` que só deixa a página falar com o próprio agente.
 
 ## Segurança (limites conhecidos)
 

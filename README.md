@@ -19,6 +19,9 @@ que passa a mostrar o fabricante e a reconhecer melhor cada aparelho entre um sc
    - **macOS**: o sistema recusa abrir um programa baixado de "desenvolvedor não identificado". Libere com
      `xattr -d com.apple.quarantine skyscan-agent-*` (ou em Ajustes › Privacidade e Segurança › Abrir Mesmo Assim).
    - **Windows**: se aparecer "O Windows protegeu o computador", clique em **Mais informações › Executar assim mesmo**.
+   - **macOS com Firewall ligado**: na primeira vez o Mac pergunta se o `skyscan-agent` pode aceitar conexões de
+     entrada: clique em **Permitir** (senão o celular não alcança o agente). Se a pergunta passou, libere em Ajustes ›
+     Rede › Firewall › Opções.
    Confira o arquivo com o `SHA256SUMS.txt` da release, se quiser.
 2. Rode no terminal:
    ```
@@ -31,6 +34,17 @@ que passa a mostrar o fabricante e a reconhecer melhor cada aparelho entre um sc
 4. Pronto. Cada scan do app pergunta ao agente os MACs. Aparelhos que não respondem ao scan do celular
    (bloqueiam ping e TCP), mas que o PC viu na rede há pouco, também entram na lista (Windows e Linux).
 
+### Painel e ícone na bandeja
+
+O agente tem um painel no navegador, que só abre no próprio PC: `skyscan-agent painel` (ou
+http://127.0.0.1:47613/painel). Mostra o código para parear, os celulares pareados (com "Desparear"), os aparelhos
+da rede com MAC, fabricante e há quanto tempo responderam, as redes do PC e as últimas mensagens.
+
+No Windows, instalado (`skyscan-agent instalar`), o agente fica com um ícone na bandeja, perto do relógio: clique
+para abrir o painel; botão direito para parear um celular, varrer a rede ou encerrar. Quando um celular pareia,
+aparece uma notificação. O Windows 11 esconde ícones novos na setinha **^**: para deixá-lo sempre visível, arraste-o
+para a barra ou ligue-o em Configurações › Personalização › Barra de tarefas › Outros ícones da bandeja.
+
 ### Rodar sempre, sem terminal
 
 ```
@@ -42,6 +56,7 @@ Copia o agente para a pasta do usuário e faz ele iniciar sozinho quando você e
 administrador. Mostra um código para parear se ainda não houver celular pareado.
 
 ```
+skyscan-agent painel       abre o painel no navegador
 skyscan-agent parear       mostra um código para parear outro celular (com o agente rodando)
 skyscan-agent status       diz se está instalado/rodando e quais celulares estão pareados
 skyscan-agent desinstalar  para o segundo plano e apaga a cópia instalada (os pareamentos ficam)
@@ -82,7 +97,7 @@ bash scripts/smoke.sh <executável>   # instala, pareia, consulta e desinstala d
 
 O GitHub Actions (`.github/workflows/ci.yml`) roda `gofmt`, `go vet`, `go test` e o `smoke.sh` no Windows, Linux e
 macOS a cada push. Para publicar uma versão: escreva a seção `## X.Y.Z` no `CHANGELOG.md`, troque a versão em
-`main.go`/`build.ps1` e envie a tag `vX.Y.Z`; o `release.yml` testa, gera os 6 executáveis com `SHA256SUMS.txt` e
+`main.go`/`build.ps1`, rode `python tools/gen_winres.py X.Y.Z` (versão do .exe) e envie a tag `vX.Y.Z`; o `release.yml` testa, gera os 6 executáveis com `SHA256SUMS.txt` e
 publica a release com as notas do CHANGELOG.
 
 ```
@@ -93,5 +108,9 @@ internal/pairing        código de 6 dígitos, tokens e config.json
 internal/server         descoberta UDP, API HTTP e comandos locais
 internal/service        instalar/desinstalar o segundo plano (Windows, macOS, Linux)
 internal/localctl       a linha de comando falando com o agente que já está rodando
+internal/server/panel   o painel (HTML/CSS/JS embutidos; só 127.0.0.1)
+internal/tray           ícone na bandeja do Windows (API do Windows direto, sem dependências)
+internal/assets         ícones e tabela de fabricantes por MAC (gerados por tools/gen_icons.py)
+rsrc_windows_*.syso     ícone, versão e manifesto do .exe (tools/gen_winres.py <versão>, a cada versão nova)
 scripts/                build.sh (release) e smoke.sh (teste de ponta a ponta)
 ```

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -179,8 +180,14 @@ func TestDiscovery(t *testing.T) {
 }
 
 func (f *fixture) localDo(method, path, remote string, header bool) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, nil)
+	return f.localReq(method, path, remote, "127.0.0.1:47613", "", header)
+}
+
+// localReq: pedido local com o Host digitado no navegador ([host]) e corpo opcional.
+func (f *fixture) localReq(method, path, remote, host, body string, header bool) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.RemoteAddr = remote
+	r.Host = host
 	if header {
 		r.Header.Set(LocalHeader, "1")
 	}
@@ -230,5 +237,95 @@ func TestLocalQuit(t *testing.T) {
 	case <-quit:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Quit não foi chamado")
+	}
+}
+
+func TestPanelOnlyFromThisPCAndNotRebound(t *testing.T) {
+	f := newFixture(t)
+	cases := []struct {
+		remote, host string
+		want         int
+	}{
+		{"127.0.0.1:5000", "127.0.0.1:47613", http.StatusOK},
+		{"127.0.0.1:5000", "localhost:47613", http.StatusOK},
+		{"[::1]:5000", "[::1]:47613", http.StatusOK},
+		{phone, "192.168.1.5:47613", http.StatusForbidden},               // celular da rede
+		{"127.0.0.1:5000", "ataque.exemplo:47613", http.StatusForbidden}, // DNS rebinding
+	}
+	for _, c := range cases {
+		w := f.localReq("GET", "/painel", c.remote, c.host, "", false)
+		if w.Code != c.want {
+			t.Fatalf("%s Host %s: %d, queria %d", c.remote, c.host, w.Code, c.want)
+		}
+		if c.want == 200 && (!strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") ||
+			!strings.Contains(w.Body.String(), "SkyScan Agent")) {
+			t.Fatalf("painel sem CSP ou conteúdo: %v", w.Header())
+		}
+	}
+	// comandos locais também barram o rebinding, mesmo com o cabeçalho
+	if w := f.localReq("POST", "/v1/local/code", "127.0.0.1:5000", "ataque.exemplo", "", true); w.Code != http.StatusForbidden {
+		t.Fatalf("rebinding pediu código: %d", w.Code)
+	}
+	for _, file := range []string{"app.js", "app.css", "icon.png"} {
+		if w := f.localReq("GET", "/painel/"+file, "127.0.0.1:5000", "127.0.0.1:47613", "", false); w.Code != 200 || w.Body.Len() == 0 {
+			t.Fatalf("%s: %d", file, w.Code)
+		}
+	}
+	if w := f.localReq("GET", "/painel/../config.json", "127.0.0.1:5000", "127.0.0.1:47613", "", false); w.Code == 200 {
+		t.Fatal("serviu arquivo fora do painel")
+	}
+	if w := f.localReq("GET", "/", "127.0.0.1:5000", "127.0.0.1:47613", "", false); w.Code != http.StatusFound {
+		t.Fatalf("raiz não leva ao painel: %d", w.Code)
+	}
+}
+
+func TestPanelUnpairsOnePhoneAndShowsCodeAndLog(t *testing.T) {
+	f := newFixture(t)
+	f.srv.Log = &LogBook{}
+	f.srv.Logf = func(format string, args ...any) { f.srv.Log.Add(fmt.Sprintf(format, args...)) }
+	var paired []string
+	f.srv.OnPair = func(c string) { paired = append(paired, c) }
+	token := f.pair(t)
+	if len(paired) != 1 || paired[0] != "A52s" {
+		t.Fatalf("OnPair: %v", paired)
+	}
+	code := f.srv.Store.NewCode()
+	var st LocalStatus
+	w := f.localDo("GET", "/v1/local/status", "127.0.0.1:5000", true)
+	_ = json.Unmarshal(w.Body.Bytes(), &st)
+	if len(st.Clients) != 1 || len(st.Clients[0].ID) != 12 || st.Code != code || st.CodeEnd == 0 || len(st.Log) == 0 {
+		t.Fatalf("status: %s", w.Body)
+	}
+	if w := f.localReq("POST", "/v1/local/unpair", "127.0.0.1:5000", "127.0.0.1", `{"id":"000000000000"}`, true); w.Code != http.StatusNotFound {
+		t.Fatalf("id errado: %d", w.Code)
+	}
+	if w := f.localReq("POST", "/v1/local/unpair", "127.0.0.1:5000", "127.0.0.1", `{"id":"`+st.Clients[0].ID+`"}`, true); w.Code != http.StatusNoContent {
+		t.Fatalf("unpair: %d %s", w.Code, w.Body)
+	}
+	if w := f.do("GET", "/v1/neighbors", "", token, phone); w.Code != http.StatusUnauthorized {
+		t.Fatalf("token continuou valendo: %d", w.Code)
+	}
+	if last := f.srv.Log.Lines(); !strings.Contains(last[len(last)-1], "Despareado pelo terminal: A52s") {
+		t.Fatalf("log: %v", last)
+	}
+}
+
+func TestLocalNeighborsHaveVendor(t *testing.T) {
+	f := newFixture(t)
+	w := f.localDo("GET", "/v1/local/neighbors", "127.0.0.1:5000", true)
+	var n LocalNeighbors
+	_ = json.Unmarshal(w.Body.Bytes(), &n)
+	if w.Code != 200 || len(n.Devices) != 1 || n.Devices[0].MAC != "6c:44:2a:d9:71:a6" || n.Devices[0].Vendor == "" || len(n.Self) != 1 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestLogBookKeepsLast(t *testing.T) {
+	b := &LogBook{Max: 3}
+	for i := 0; i < 5; i++ {
+		b.Add(fmt.Sprint(i))
+	}
+	if got := strings.Join(b.Lines(), ","); got != "2,3,4" {
+		t.Fatal(got)
 	}
 }

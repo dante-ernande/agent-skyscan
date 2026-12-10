@@ -1,0 +1,55 @@
+/* Visual "Painel" do app SkyScan: raio 2px, sem sombra, contorno fino, menta como destaque, laranja só para ação. */
+:root {
+  --ground: #F4F2EC; --surface: #FFFFFF; --ink: #1C1C1B; --muted: #6B6D66; --line: #D9D6CD;
+  --accent: #E85A2C; --panel: #C3DCC9; --on-panel: #1C1C1B; --online: #3F7F57; --warn: #9A6B0F;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ground: #242422; --surface: #2F2F2C; --ink: #ECEAE3; --muted: #9A9C94; --line: #454541; --accent: #F26A3D; --online: #6FBF8A; --warn: #D9A441; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.45 var(--sans); }
+.top { display: flex; gap: 14px; align-items: center; padding: 18px 24px; border-bottom: 1px solid var(--line); }
+.top img { border-radius: 2px; }
+h1 { font-size: 20px; margin: 0; letter-spacing: .01em; }
+main, footer { max-width: 920px; margin: 0 auto; padding: 0 24px; }
+section { margin-top: 26px; }
+.label { font: 12px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 2px; padding: 14px 16px; }
+.hero { margin-top: 22px; background: var(--panel); color: var(--on-panel); border-radius: 2px; padding: 20px 22px; }
+.hero .label { color: rgba(28,28,27,.72); }
+.stats { display: flex; gap: 38px; flex-wrap: wrap; margin-top: 8px; }
+.stats div { display: flex; align-items: center; gap: 12px; }
+.stats strong { font-size: 44px; line-height: 1; font-weight: 700; }
+.stats span { font-size: 14px; line-height: 1.2; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 1px; background: var(--muted); margin-right: 8px; vertical-align: 1px; }
+.dot.on { background: var(--online); }
+.hero .dot.on { background: #1C1C1B; }
+button { font: inherit; cursor: pointer; border-radius: 2px; }
+button.primary { background: var(--accent); color: #fff; border: 0; padding: 12px 18px; font-weight: 600; }
+button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); padding: 7px 12px; font-size: 13px; }
+button.link { background: none; border: 0; color: var(--accent); padding: 8px 0; }
+button:disabled { opacity: .55; cursor: default; }
+.pair .code { font: 700 46px/1 var(--mono); letter-spacing: .12em; margin: 4px 0 6px; }
+.muted { color: var(--muted); margin: 6px 0 12px; }
+.small { font-size: 13px; }
+.phone { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.phone:last-child { border-bottom: 0; }
+.phone b { display: block; }
+.phone span { color: var(--muted); font-size: 13px; }
+.row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.table-wrap { padding: 0; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; font: 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--line); }
+td { padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.mono, .mono { font-family: var(--mono); font-size: 13px; }
+td.vendor { white-space: normal; }
+tr.self td { background: color-mix(in srgb, var(--panel) 30%, transparent); }
+.tag { font: 11px var(--mono); text-transform: uppercase; border: 1px solid var(--line); padding: 1px 5px; border-radius: 2px; margin-left: 6px; color: var(--muted); }
+.iface { display: flex; gap: 18px; flex-wrap: wrap; padding: 6px 0; }
+.log { margin: 0; font: 12px/1.6 var(--mono); max-height: 260px; overflow: auto; white-space: pre-wrap; }
+.banner { margin-top: 18px; border: 1px solid var(--accent); color: var(--accent); padding: 12px 14px; border-radius: 2px; }
+footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 26px; padding-bottom: 28px; flex-wrap: wrap; }
+code { font-family: var(--mono); }

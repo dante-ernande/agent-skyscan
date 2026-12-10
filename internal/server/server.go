@@ -8,11 +8,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dante-ernande/agent-skyscan/internal/arp"
+	"github.com/dante-ernande/agent-skyscan/internal/assets"
 	"github.com/dante-ernande/agent-skyscan/internal/lan"
 	"github.com/dante-ernande/agent-skyscan/internal/pairing"
 )
@@ -85,6 +87,10 @@ type Server struct {
 	Quit func()
 	// DataDir: pasta do config.json, mostrada pelo "status" e "desinstalar" (só para o próprio PC).
 	DataDir string
+	// Log guarda as últimas mensagens, mostradas no painel (pode ser nil).
+	Log *LogBook
+	// OnPair avisa quando um celular pareia (a bandeja mostra uma notificação). Pode ser nil.
+	OnPair func(client string)
 
 	mu        sync.Mutex
 	lastSweep time.Time
@@ -101,6 +107,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/local/status", s.local(s.localStatus))
 	mux.HandleFunc("POST /v1/local/quit", s.local(s.localQuit))
 	mux.HandleFunc("POST /v1/local/forget", s.local(s.localForget))
+	mux.HandleFunc("POST /v1/local/unpair", s.local(s.localUnpair))
+	mux.HandleFunc("GET /v1/local/neighbors", s.local(s.localNeighbors))
+	mux.HandleFunc("GET /painel", s.page(s.panelFile))
+	mux.HandleFunc("GET /painel/{file}", s.page(s.panelFile))
+	mux.HandleFunc("GET /{$}", s.page(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/painel", http.StatusFound)
+	}))
 	return localOnly(mux)
 }
 
@@ -142,6 +155,9 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		s.Logf("Pareado: %s", body.Client)
+		if s.OnPair != nil {
+			s.OnPair(strings.TrimSpace(body.Client))
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"token": token, "id": s.Info.ID, "name": s.Info.Name})
 	case errors.Is(err, pairing.ErrBadCode):
 		s.Logf("Código errado vindo de %s (%d tentativas restantes)", hostOf(r.RemoteAddr), left)
@@ -219,17 +235,55 @@ func (s *Server) sweep(ctx context.Context, self []lan.Iface) bool {
 // cabeçalho para 127.0.0.1 sem uma pré-checagem de CORS, que o agente não aceita.
 const LocalHeader = "X-SkyScan-Local"
 
+// FromHeader diz quem pediu o comando local ("painel", "bandeja"); sem ele, é o terminal.
+const FromHeader = "X-SkyScan-From"
+
 // local aceita só pedidos do próprio PC (loopback) com [LocalHeader]: são os comandos
-// "skyscan-agent parear/status/desinstalar" falando com o agente que roda em segundo plano.
+// "skyscan-agent parear/status/desinstalar" e o painel falando com o agente que roda em segundo plano.
 func (s *Server) local(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ap, err := netip.ParseAddrPort(r.RemoteAddr)
-		if err != nil || !ap.Addr().Unmap().IsLoopback() || r.Header.Get(LocalHeader) != "1" {
+		if !fromThisPC(r) || r.Header.Get(LocalHeader) != "1" {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "not_local"})
 			return
 		}
 		next(w, r)
 	}
+}
+
+// page serve o painel só para o próprio PC.
+func (s *Server) page(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !fromThisPC(r) {
+			http.Error(w, "O painel só abre no próprio PC: http://127.0.0.1:"+strconv.Itoa(s.Info.Port)+"/painel", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// fromThisPC: conexão de loopback E endereço digitado de loopback. O segundo teste barra o "DNS rebinding"
+// (um site que faz o próprio nome apontar para 127.0.0.1 continua mandando Host: site-do-ataque).
+func fromThisPC(r *http.Request) bool {
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || !ap.Addr().Unmap().IsLoopback() {
+		return false
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	switch strings.ToLower(strings.Trim(host, "[]")) {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
+}
+
+func who(r *http.Request) string {
+	if f := r.Header.Get(FromHeader); f == "painel" || f == "bandeja" {
+		return f
+	}
+	return "terminal"
 }
 
 // LocalCode é a resposta de POST /v1/local/code.
@@ -238,9 +292,9 @@ type LocalCode struct {
 	Minutes int    `json:"minutes"`
 }
 
-func (s *Server) localCode(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) localCode(w http.ResponseWriter, r *http.Request) {
 	code := s.Store.NewCode()
-	s.Logf("Novo código de pareamento pedido pelo terminal")
+	s.Logf("Novo código de pareamento pedido pelo %s", who(r))
 	writeJSON(w, http.StatusOK, LocalCode{Code: code, Minutes: int(pairing.CodeTTL.Minutes())})
 }
 
@@ -249,34 +303,99 @@ type LocalStatus struct {
 	Info    Info             `json:"info"`
 	Clients []pairing.Client `json:"clients"`
 	DataDir string           `json:"dataDir,omitempty"`
+	// Code: código de pareamento ativo (o painel o mostra de novo ao recarregar) e quando vence (ms).
+	Code    string   `json:"code,omitempty"`
+	CodeEnd int64    `json:"codeEnd,omitempty"`
+	Log     []string `json:"log,omitempty"`
 }
 
 func (s *Server) localStatus(w http.ResponseWriter, _ *http.Request) {
 	clients := s.Store.Clients()
 	for i := range clients {
+		clients[i].ID = pairing.ClientID(clients[i].TokenHash)
 		clients[i].TokenHash = "" // não sai do agente
 	}
 	if clients == nil {
 		clients = []pairing.Client{}
 	}
-	writeJSON(w, http.StatusOK, LocalStatus{Info: s.Info, Clients: clients, DataDir: s.DataDir})
+	st := LocalStatus{Info: s.Info, Clients: clients, DataDir: s.DataDir}
+	if code, end := s.Store.ActiveCode(); code != "" {
+		st.Code, st.CodeEnd = code, end.UnixMilli()
+	}
+	if s.Log != nil {
+		st.Log = s.Log.Lines()
+	}
+	writeJSON(w, http.StatusOK, st)
 }
 
-func (s *Server) localQuit(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) localQuit(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 	if s.Quit != nil {
-		s.Logf("Encerrando a pedido do terminal")
+		s.Logf("Encerrando a pedido do %s", who(r))
 		go s.Quit()
 	}
 }
 
-func (s *Server) localForget(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) localForget(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.ForgetAll(); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal"})
 		return
 	}
-	s.Logf("Todos os celulares foram despareados pelo terminal")
+	s.Logf("Todos os celulares foram despareados pelo %s", who(r))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) localUnpair(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_request"})
+		return
+	}
+	name, err := s.Store.ForgetID(body.ID)
+	if errors.Is(err, pairing.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal"})
+		return
+	}
+	s.Logf("Despareado pelo %s: %s", who(r), name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// LocalDevice é um vizinho com o fabricante (para o painel).
+type LocalDevice struct {
+	arp.Entry
+	Vendor string `json:"vendor,omitempty"`
+}
+
+// LocalNeighbors é a resposta de GET /v1/local/neighbors.
+type LocalNeighbors struct {
+	Time    int64         `json:"time"`
+	Swept   bool          `json:"swept"`
+	Self    []lan.Iface   `json:"self"`
+	Devices []LocalDevice `json:"devices"`
+}
+
+func (s *Server) localNeighbors(w http.ResponseWriter, r *http.Request) {
+	self := s.Src.Local()
+	swept := r.URL.Query().Get("sweep") == "1" && s.sweep(r.Context(), self)
+	list, err := s.Src.Read(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "arp_failed"})
+		return
+	}
+	out := LocalNeighbors{Time: time.Now().UnixMilli(), Swept: swept, Self: self, Devices: make([]LocalDevice, 0, len(list))}
+	if out.Self == nil {
+		out.Self = []lan.Iface{}
+	}
+	for _, e := range list {
+		out.Devices = append(out.Devices, LocalDevice{Entry: e, Vendor: assets.Vendor(e.MAC)})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // KeepFresh acorda a tabela ARP ao iniciar e a cada [every] até ctx acabar, para o tempo desde a última

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkyScan Agent</title>
+<link rel="icon" href="/painel/icon.png">
+<link rel="stylesheet" href="/painel/app.css">
+<script src="/painel/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <img src="/painel/icon.png" alt="" width="32" height="32">
+  <div>
+    <h1>SkyScan Agent</h1>
+    <p class="label" id="meta">carregando…</p>
+  </div>
+</header>
+
+<main>
+  <div class="banner" id="down" hidden>O agente parou de responder. Ele foi encerrado? Para iniciar de novo: <code>skyscan-agent instalar</code></div>
+
+  <section class="hero">
+    <p class="label"><span class="dot on"></span><span id="pcname">—</span> · rodando</p>
+    <div class="stats">
+      <div><strong id="nPhones">—</strong><span>celulares<br>pareados</span></div>
+      <div><strong id="nAlive">—</strong><span>aparelhos<br>na rede agora</span></div>
+      <div><strong id="nMacs">—</strong><span>MACs na<br>tabela ARP</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="label">Parear um celular</h2>
+    <div class="card pair">
+      <div id="codeBox" hidden>
+        <p class="code" id="code">— — —</p>
+        <p class="muted" id="codeLeft"></p>
+      </div>
+      <p class="muted">No app SkyScan: <b>Ferramentas › Agente no PC › Procurar na rede</b>, toque neste PC e digite o código.</p>
+      <button class="primary" id="newCode">Mostrar código de pareamento</button>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="label">Celulares pareados</h2>
+    <div class="card" id="phones"><p class="muted">Nenhum celular pareado ainda.</p></div>
+  </section>
+
+  <section>
+    <div class="row-head">
+      <h2 class="label">Aparelhos na rede (tabela ARP deste PC)</h2>
+      <button class="ghost" id="sweep">Varrer a rede agora</button>
+    </div>
+    <div class="card table-wrap">
+      <table>
+        <thead><tr><th></th><th>IP</th><th>MAC</th><th>Fabricante</th><th>Visto</th></tr></thead>
+        <tbody id="devices"><tr><td colspan="5" class="muted">carregando…</td></tr></tbody>
+      </table>
+    </div>
+    <p class="muted small">Verde: respondeu há menos de 2,5 min (o app conta como online). Cinza: entrada antiga ou sem tempo (macOS não informa).</p>
+  </section>
+
+  <section>
+    <h2 class="label">Rede deste PC</h2>
+    <div class="card" id="ifaces"></div>
+  </section>
+
+  <section>
+    <h2 class="label">Atividade recente</h2>
+    <pre class="card log" id="log"></pre>
+  </section>
+</main>
+
+<footer>
+  <p class="muted small" id="data"></p>
+  <button class="link" id="quit">Encerrar o agente</button>
+</footer>
+</body>
+</html>

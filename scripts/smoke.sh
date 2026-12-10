@@ -47,6 +47,13 @@ step "comando local recusado sem o cabeçalho"
 code403=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/v1/local/code")
 [ "$code403" = 403 ] || fail "sem X-SkyScan-Local devia dar 403, deu $code403"
 
+step "painel (só deste PC)"
+curl -fsS "$API/painel" | grep -q "SkyScan Agent" || fail "painel não abriu"
+curl -fsS -H "X-SkyScan-Local: 1" "$API/v1/local/neighbors" | grep -q '"devices":' || fail "painel sem aparelhos"
+code_rebind=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: ataque.exemplo" "$API/painel")
+[ "$code_rebind" = 403 ] || fail "painel aceitou Host de fora (DNS rebinding): $code_rebind"
+"$BIN" status | grep -q "Pareamentos em" || fail "status sem a pasta"
+
 step desinstalar
 "$BIN" desinstalar | tee "$WORK/uninstall.txt"
 grep -q "Desinstalado" "$WORK/uninstall.txt" || fail "desinstalar"
